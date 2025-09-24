@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>车辆登记系统</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <h1>车辆登记系统</h1>
+        
+        <div class="status-card">
+            <h2>今日各时间段剩余车位</h2>
+            <div id="time-slots-status">
+                {% for slot in time_slots %}
+                <div class="time-slot-item">
+                    <span class="slot-name">{{ slot.name }} ({{ slot.time_range }})</span>
+                    <span class="slot-count">已登记: {{ slot.current_count }}/{{ slot.max_vehicles }}</span>
+                    <span class="slot-remaining">剩余: {{ slot.remaining }}个</span>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="registration-form">
+            <h2>车辆登记表</h2>
+            <form id="vehicle-form">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="field1_plate_number">1. 车牌号码 *</label>
+                        <input type="text" id="field1_plate_number" name="field1_plate_number" required>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="field2_vehicle_color">2. 车辆颜色 *</label>
+                        <select id="field2_vehicle_color" name="field2_vehicle_color" required>
+                            <option value="">请选择</option>
+                            <option value="黑色">黑色</option>
+                            <option value="白色">白色</option>
+                            <option value="红色">红色</option>
+                            <option value="蓝色">蓝色</option>
+                            <option value="灰色">灰色</option>
+                            <option value="其他">其他</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="field3_company">3. 所属公司 *</label>
+                        <input type="text" id="field3_company" name="field3_company" required>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="field4_owner_name">4. 姓名 *</label>
+                        <input type="text" id="field4_owner_name" name="field4_owner_name" required>
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="field5_id_number">5. 身份证号 *</label>
+                        <input type="text" id="field5_id_number" name="field5_id_number" required>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="field6_contact_phone">6. 联系电话 *</label>
+                        <input type="tel" id="field6_contact_phone" name="field6_contact_phone" required>
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="field7_application_date">7. 申请日期 *</label>
+                        <input type="date" id="field7_application_date" name="field7_application_date" value="{{ today_date }}" required>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="field8_time_slot">8. 申请时间段 *</label>
+                        <select id="field8_time_slot" name="field8_time_slot" required>
+                            <option value="">请选择时间段</option>
+                            {% for slot in time_slots %}
+                            <option value="{{ slot.id }}">{{ slot.name }} ({{ slot.time_range }}) - 剩余{{ slot.remaining }}个</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+
+                <!-- 备用字段 -->
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="field9_reserved1">9. 备用字段1</label>
+                        <input type="text" id="field9_reserved1" name="field9_reserved1">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="field10_reserved2">10. 备用字段2</label>
+                        <input type="text" id="field10_reserved2" name="field10_reserved2">
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="field11_reserved3">11. 备用字段3</label>
+                        <input type="text" id="field11_reserved3" name="field11_reserved3">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="field12_reserved4">12. 备用字段4</label>
+                        <input type="text" id="field12_reserved4" name="field12_reserved4">
+                    </div>
+                </div>
+
+                <button type="submit" id="submit-btn">提交登记</button>
+            </form>
+        </div>
+
+        <div id="message" class="message"></div>
+    </div>
+
+    <script>
+        // 当日期或时间段改变时，检查可用车位
+        document.getElementById('field7_application_date').addEventListener('change', updateTimeSlotAvailability);
+        document.getElementById('field8_time_slot').addEventListener('change', updateSelectedSlotInfo);
+
+        function updateTimeSlotAvailability() {
+            const date = document.getElementById('field7_application_date').value;
+            if (!date) return;
+
+            // 更新所有时间段的可用数量显示
+            const timeSlotSelect = document.getElementById('field8_time_slot');
+            const options = timeSlotSelect.options;
+            
+            for (let i = 1; i < options.length; i++) { // 从1开始跳过"请选择"
+                const slotId = options[i].value;
+                
+                fetch(`/api/check_availability?date=${date}&time_slot_id=${slotId}`)
+                    .then(response => response.json())
+                    .then(data => {
+                        if (!data.error) {
+                            const originalText = options[i].text.split(' - ')[0];
+                            options[i].text = `${originalText} - 剩余${data.remaining}个`;
+                        }
+                    });
+            }
+        }
+
+        function updateSelectedSlotInfo() {
+            const date = document.getElementById('field7_application_date').value;
+            const slotId = document.getElementById('field8_time_slot').value;
+            
+            if (!date || !slotId) return;
+            
+            fetch(`/api/check_availability?date=${date}&time_slot_id=${slotId}`)
+                .then(response => response.json())
+                .then(data => {
+                    if (!data.error) {
+                        // 可以在这里显示更详细的信息
+                        console.log(`已登记: ${data.current_count}/${data.max_vehicles}, 剩余: ${data.remaining}`);
+                    }
+                });
+        }
+
+        // 表单提交
+        document.getElementById('vehicle-form').addEventListener('submit', function(e) {
+            e.preventDefault();
+            
+            const submitBtn = document.getElementById('submit-btn');
+            submitBtn.disabled = true;
+            submitBtn.textContent = '提交中...';
+            
+            // 收集所有表单数据
+            const formData = {};
+            const formElements = this.elements;
+            for (let i = 0; i < formElements.length; i++) {
+                const element = formElements[i];
+                if (element.name) {
+                    formData[element.name] = element.value;
+                }
+            }
+            
+            fetch('/api/register', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(formData)
+            })
+            .then(response => response.json())
+            .then(data => {
+                const messageDiv = document.getElementById('message');
+                messageDiv.textContent = data.message;
+                messageDiv.className = data.success ? 'message success' : 'message error';
+                
+                if (data.success) {
+                    document.getElementById('vehicle-form').reset();
+                    document.getElementById('field7_application_date').value = '{{ today_date }}';
+                    // 重新加载页面更新车位信息
+                    setTimeout(() => location.reload(), 2000);
+                }
+            })
+            .catch(error => {
+                document.getElementById('message').textContent = '网络错误，请重试';
+                document.getElementById('message').className = 'message error';
+            })
+            .finally(() => {
+                submitBtn.disabled = false;
+                submitBtn.textContent = '提交登记';
+            });
+        });
+    </script>
+</body>
+</html>
