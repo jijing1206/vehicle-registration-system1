@@ -287,47 +287,90 @@ def update_slot():
     if not check_admin_login():
         return jsonify({'success': False, 'message': '未登录'})
     
-    slot_id = request.form.get('slot_id')
-    slot_name = request.form.get('slot_name')
-    start_time = request.form.get('start_time')
-    end_time = request.form.get('end_time')
-    max_vehicles = int(request.form.get('max_vehicles', 5))
-    is_active = 1 if request.form.get('is_active') == 'on' else 0
-    
-    conn = sqlite3.connect('vehicle.db')
-    c = conn.cursor()
-    
-    if slot_id:  # 更新现有时间段
-        c.execute('''
-            UPDATE time_slots 
-            SET slot_name=?, start_time=?, end_time=?, max_vehicles=?, is_active=?
-            WHERE id=?
-        ''', (slot_name, start_time, end_time, max_vehicles, is_active, slot_id))
-    else:  # 新增时间段
-        c.execute('''
-            INSERT INTO time_slots (slot_name, start_time, end_time, max_vehicles, is_active)
-            VALUES (?, ?, ?, ?, ?)
-        ''', (slot_name, start_time, end_time, max_vehicles, is_active))
-    
-    conn.commit()
-    conn.close()
-    
-    return jsonify({'success': True, 'message': '更新成功'})
+    try:
+        # 获取表单数据
+        slot_id = request.form.get('slot_id')
+        slot_name = request.form.get('slot_name')
+        start_time = request.form.get('start_time')
+        end_time = request.form.get('end_time')
+        max_vehicles = request.form.get('max_vehicles')
+        is_active = request.form.get('is_active')
+        
+        print(f"收到更新请求: slot_id={slot_id}, max_vehicles={max_vehicles}, is_active={is_active}")  # 调试信息
+        
+        # 验证必要参数
+        if not slot_id:
+            return jsonify({'success': False, 'message': '缺少时间段ID'})
+        
+        # 转换数据类型
+        max_vehicles = int(max_vehicles) if max_vehicles else 5
+        is_active = 1 if is_active == 'on' else 0
+        
+        conn = sqlite3.connect('vehicle.db')
+        c = conn.cursor()
+        
+        # 检查是更新现有时间段还是添加新时间段
+        if slot_id == 'new':
+            # 添加新时间段
+            if not slot_name or not start_time or not end_time:
+                return jsonify({'success': False, 'message': '新时间段需要名称和时间范围'})
+            
+            c.execute('''
+                INSERT INTO time_slots (slot_name, start_time, end_time, max_vehicles, is_active)
+                VALUES (?, ?, ?, ?, ?)
+            ''', (slot_name, start_time, end_time, max_vehicles, is_active))
+            message = '添加成功'
+        else:
+            # 更新现有时间段
+            c.execute('''
+                UPDATE time_slots 
+                SET max_vehicles=?, is_active=?
+                WHERE id=?
+            ''', (max_vehicles, is_active, slot_id))
+            message = '更新成功'
+        
+        conn.commit()
+        conn.close()
+        
+        return jsonify({'success': True, 'message': message})
+        
+    except Exception as e:
+        print(f"更新时间段错误: {str(e)}")  # 调试信息
+        return jsonify({'success': False, 'message': f'更新失败: {str(e)}'})
 
 @app.route('/admin/delete_slot', methods=['POST'])
 def delete_slot():
     if not check_admin_login():
         return jsonify({'success': False, 'message': '未登录'})
     
-    slot_id = request.form.get('slot_id')
-    
-    conn = sqlite3.connect('vehicle.db')
-    c = conn.cursor()
-    c.execute('DELETE FROM time_slots WHERE id = ?', (slot_id,))
-    conn.commit()
-    conn.close()
-    
-    return jsonify({'success': True, 'message': '删除成功'})
+    try:
+        slot_id = request.form.get('slot_id')
+        print(f"收到删除请求: slot_id={slot_id}")  # 调试信息
+        
+        if not slot_id:
+            return jsonify({'success': False, 'message': '缺少时间段ID'})
+        
+        conn = sqlite3.connect('vehicle.db')
+        c = conn.cursor()
+        
+        # 检查该时间段是否有登记记录
+        c.execute('SELECT COUNT(*) FROM registrations WHERE field8_time_slot = ?', (slot_id,))
+        count = c.fetchone()[0]
+        
+        if count > 0:
+            conn.close()
+            return jsonify({'success': False, 'message': '该时间段已有登记记录，无法删除'})
+        
+        # 删除时间段
+        c.execute('DELETE FROM time_slots WHERE id = ?', (slot_id,))
+        conn.commit()
+        conn.close()
+        
+        return jsonify({'success': True, 'message': '删除成功'})
+        
+    except Exception as e:
+        print(f"删除时间段错误: {str(e)}")  # 调试信息
+        return jsonify({'success': False, 'message': f'删除失败: {str(e)}'})
 
 @app.route('/admin/export/excel')
 def export_excel():
@@ -411,4 +454,5 @@ def export_csv():
 
 if __name__ == '__main__':
     init_db()
-    app.run(debug=True, host='0.0.0.0', port=5000)
+    port = int(os.environ.get('PORT', 5000))  # 使用Render提供的端口
+    app.run(host='0.0.0.0', port=port, debug=False)  # 生产环境关闭debug模式

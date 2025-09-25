@@ -70,6 +70,7 @@
             <h3>编辑现有时间段</h3>
             <table>
                 <tr>
+                    <th>ID</th>
                     <th>时间段名称</th>
                     <th>开始时间</th>
                     <th>结束时间</th>
@@ -79,6 +80,7 @@
                 </tr>
                 {% for slot in slots_config_full %}
                 <tr>
+                    <td>{{ slot[0] }}</td>
                     <td>{{ slot[1] }}</td>
                     <td>{{ slot[2] }}</td>
                     <td>{{ slot[3] }}</td>
@@ -142,65 +144,156 @@
         <div id="qr" class="qr-section">
             <h2>二维码登记</h2>
             <p>扫描下方二维码直接访问登记页面：</p>
-            <div id="qrcode"></div>
+            <div id="qrcode-container">
+                <p id="qrcode-loading">正在生成二维码...</p>
+                <!-- 二维码将在这里生成 -->
+            </div>
             <p><small>使用手机相机或扫码软件扫描二维码</small></p>
+            <p><small>如果二维码不显示，请手动访问：<span id="site-url"></span></small></p>
             <button onclick="printQRCode()">打印二维码</button>
+            <button onclick="generateQRCode()" style="background: #3498db;">重新生成</button>
         </div>
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+    <script src="{{ url_for('static', filename='qrcode.min.js') }}"></script>
     <script>
-        // 生成二维码
+        // 显示网站URL
+        document.addEventListener('DOMContentLoaded', function() {
+            const siteUrlElement = document.getElementById('site-url');
+            if (siteUrlElement) {
+                siteUrlElement.textContent = window.location.origin;
+            }
+        });
+
+        // 安全的二维码生成函数
         function generateQRCode() {
-            const registrationUrl = window.location.origin; // 获取当前网站的根地址
-            QRCode.toCanvas(document.getElementById('qrcode'), registrationUrl, function (error) {
-                if (error) console.error(error);
-                console.log('二维码生成成功！');
-            });
+            try {
+                console.log('开始生成二维码...');
+                
+                // 显示加载中，隐藏图片
+                document.getElementById('qrcode-loading').style.display = 'block';
+                
+                const registrationUrl = window.location.origin;
+                console.log('生成二维码，URL:', registrationUrl);
+                
+                // 检查QRCode库是否加载
+                if (typeof QRCode === 'undefined') {
+                    throw new Error('QRCode库未加载成功，请检查static/qrcode.min.js文件是否存在');
+                }
+                
+                // 清空容器
+                const container = document.getElementById("qrcode-container");
+                container.innerHTML = '<p id="qrcode-loading">正在生成二维码...</p>';
+                
+                // 使用更简单可靠的方式生成二维码
+                var qrcode = new QRCode(container, {
+                    text: registrationUrl,
+                    width: 200,
+                    height: 200,
+                    colorDark: "#000000",
+                    colorLight: "#ffffff",
+                    correctLevel: QRCode.CorrectLevel.H
+                });
+                
+                // 隐藏加载提示
+                document.getElementById('qrcode-loading').style.display = 'none';
+                console.log('二维码生成成功');
+                
+            } catch (error) {
+                console.error('二维码脚本错误:', error);
+                document.getElementById('qrcode-container').innerHTML = 
+                    '<p style="color:red;">错误: ' + error.message + '</p>' +
+                    '<p>请检查 static/qrcode.min.js 文件是否正确加载</p>';
+            }
         }
-        
+
         // 页面加载完成后生成二维码
-        window.onload = function() {
-            generateQRCode();
-        };
-        
+        document.addEventListener('DOMContentLoaded', function() {
+            // 延迟执行，确保所有资源加载完成
+            setTimeout(generateQRCode, 1000);
+            
+            // 绑定添加时间段表单提交事件
+            const addForm = document.getElementById('add-slot-form');
+            if (addForm) {
+                addForm.addEventListener('submit', function(e) {
+                    e.preventDefault();
+                    addNewTimeSlot();
+                });
+            }
+        });
+
         // 打印二维码
         function printQRCode() {
-            const printContent = document.getElementById('qr').innerHTML;
-            const originalContent = document.body.innerHTML;
-            document.body.innerHTML = printContent;
-            window.print();
-            document.body.innerHTML = originalContent;
-            location.reload(); // 重新加载页面恢复功能
+            const container = document.getElementById('qrcode-container');
+            const qrImage = container.querySelector('img');
+            
+            if (!qrImage) {
+                alert('请先生成二维码');
+                return;
+            }
+            
+            // 获取图片源
+            const imgSrc = qrImage.src;
+            const printWindow = window.open('', '_blank');
+            printWindow.document.write(`
+                <html>
+                    <head><title>打印二维码</title></head>
+                    <body style="text-align:center; padding:50px;">
+                        <h2>车辆登记系统二维码</h2>
+                        <img src="${imgSrc}" alt="登记二维码" style="max-width:300px;">
+                        <p>扫描二维码访问登记页面</p>
+                        <p>URL: ${window.location.origin}</p>
+                        <p>生成时间: ${new Date().toLocaleString()}</p>
+                    </body>
+                </html>
+            `);
+            printWindow.document.close();
+            printWindow.focus();
+            printWindow.print();
         }
         
         // 添加新时间段
-        document.getElementById('add-slot-form').addEventListener('submit', function(e) {
-            e.preventDefault();
-            const formData = new FormData(this);
-            formData.append('slot_name', this.slot_name.value);
-            formData.append('start_time', this.start_time.value);
-            formData.append('end_time', this.end_time.value);
-            formData.append('max_vehicles', this.max_vehicles.value);
-            formData.append('is_active', this.is_active.checked ? 'on' : 'off');
+        function addNewTimeSlot() {
+            const form = document.getElementById('add-slot-form');
+            
+            const formData = new FormData();
+            formData.append('slot_id', 'new'); // 标记为新时间段
+            formData.append('slot_name', form.slot_name.value);
+            formData.append('start_time', form.start_time.value);
+            formData.append('end_time', form.end_time.value);
+            formData.append('max_vehicles', form.max_vehicles.value);
+            formData.append('is_active', form.is_active.checked ? 'on' : 'off');
             
             fetch('/admin/update_slot', {
                 method: 'POST',
                 body: formData
             })
-            .then(response => response.json())
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error('网络响应不正常: ' + response.status);
+                }
+                return response.json();
+            })
             .then(data => {
                 alert(data.message);
                 if (data.success) {
                     location.reload();
                 }
+            })
+            .catch(error => {
+                console.error('添加时间段错误:', error);
+                alert('网络错误: ' + error.message);
             });
-        });
+        }
         
         // 更新时间段
         function updateSlot(slotId) {
+            console.log('更新按钮点击, slotId:', slotId);
+            
             const maxVehicles = document.getElementById('max_vehicles_' + slotId).value;
             const isActive = document.getElementById('is_active_' + slotId).checked;
+            
+            console.log('maxVehicles:', maxVehicles, 'isActive:', isActive);
             
             const formData = new FormData();
             formData.append('slot_id', slotId);
@@ -211,14 +304,29 @@
                 method: 'POST',
                 body: formData
             })
-            .then(response => response.json())
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error('网络响应不正常: ' + response.status);
+                }
+                return response.json();
+            })
             .then(data => {
                 alert(data.message);
+                if (data.success) {
+                    console.log('更新成功');
+                    // 可以在这里添加成功提示，但不刷新页面
+                }
+            })
+            .catch(error => {
+                console.error('更新错误:', error);
+                alert('更新失败: ' + error.message);
             });
         }
         
         // 删除时间段
         function deleteSlot(slotId) {
+            console.log('删除按钮点击, slotId:', slotId);
+            
             if (confirm('确定要删除这个时间段吗？此操作不可恢复！')) {
                 const formData = new FormData();
                 formData.append('slot_id', slotId);
@@ -227,24 +335,33 @@
                     method: 'POST',
                     body: formData
                 })
-                .then(response => response.json())
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error('网络响应不正常: ' + response.status);
+                    }
+                    return response.json();
+                })
                 .then(data => {
                     alert(data.message);
                     if (data.success) {
                         location.reload();
                     }
+                })
+                .catch(error => {
+                    console.error('删除错误:', error);
+                    alert('删除失败: ' + error.message);
                 });
             }
         }
         
         // 导出Excel
         function exportToExcel() {
-            window.open('/admin/export/excel');
+            window.open('/admin/export/excel', '_blank');
         }
         
         // 导出CSV
         function exportToCSV() {
-            window.open('/admin/export/csv');
+            window.open('/admin/export/csv', '_blank');
         }
     </script>
 </body>
